@@ -1,5 +1,7 @@
 package dns
 
+import "strings"
+
 //go:generate go run duplicate_generate.go
 
 // IsDuplicate checks of r1 and r2 are duplicates of each other, excluding the TTL.
@@ -34,4 +36,51 @@ func (r1 *RR_Header) isDuplicate(_r2 RR) bool {
 }
 
 // isDuplicateName checks if the domain names s1 and s2 are equal.
-func isDuplicateName(s1, s2 string) bool { return equal(s1, s2) }
+// Equivalent presentations with escaped characters compare as equal.
+func isDuplicateName(s1, s2 string) bool {
+	if equal(s1, s2) {
+		return true
+	}
+	if strings.IndexByte(s1, '\\') < 0 && strings.IndexByte(s2, '\\') < 0 {
+		return false
+	}
+	i, j := 0, 0
+	for i < len(s1) && j < len(s2) {
+		a, aSep := nextDuplicateNameByte(s1, &i)
+		b, bSep := nextDuplicateNameByte(s2, &j)
+		if aSep != bSep {
+			return false
+		}
+		if 'A' <= a && a <= 'Z' {
+			a += 'a' - 'A'
+		}
+		if 'A' <= b && b <= 'Z' {
+			b += 'a' - 'A'
+		}
+		if a != b {
+			return false
+		}
+	}
+	return i == len(s1) && j == len(s2)
+}
+
+// nextDuplicateNameByte returns the next decoded byte of a domain name and
+// whether it is an unescaped label separator.
+func nextDuplicateNameByte(s string, pos *int) (byte, bool) {
+	b := s[*pos]
+	*pos++
+	if b == '.' {
+		return b, true
+	}
+	if b != '\\' || *pos == len(s) {
+		return b, false
+	}
+	if isDDD(s[*pos:]) {
+		b = dddToByte(s[*pos:])
+		*pos += 3
+	} else {
+		b = s[*pos]
+		*pos++
+	}
+	return b, false
+}
